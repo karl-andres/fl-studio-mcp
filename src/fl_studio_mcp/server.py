@@ -26,6 +26,7 @@ from fl_studio_mcp.tools import (
     register_mixer_tools,
     register_piano_roll_tools,
     register_plugin_tools,
+    register_project_tools,
     register_transport_tools,
 )
 from fl_studio_mcp.utils.connection import get_connection, reset_connection
@@ -142,6 +143,7 @@ register_channel_tools(mcp)
 register_plugin_tools(mcp)
 register_piano_roll_tools(mcp)
 register_arrangement_tools(mcp)
+register_project_tools(mcp)
 
 
 def main():
