@@ -20,10 +20,10 @@ def register_project_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     def fl_read_project(path: str) -> dict:
-        """Read a saved FL Studio project (.flp) and list each pattern's notes per channel.
+        """Read a saved FL Studio project (.flp): notes per channel in each pattern, and clips per playlist track.
 
-        FL's live scripting cannot say which channel a pattern's notes belong to,
-        but the saved file can. It reflects the last save, so save the project first.
+        FL's live scripting cannot say which channel a pattern's notes belong to, or what is on
+        each playlist track, but the saved file can. It reflects the last save, so save first.
 
         Args:
             path: A .flp file, or a project folder (its newest .flp, including Backup autosaves)
