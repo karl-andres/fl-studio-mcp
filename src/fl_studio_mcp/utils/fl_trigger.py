@@ -6,6 +6,7 @@ ComposeWithLLM Piano Roll script, which processes JSON note requests.
 
 from __future__ import annotations
 
+import ntpath
 import platform
 import subprocess
 import time
@@ -13,6 +14,12 @@ from typing import Callable
 
 # Delay after triggering to allow FL Studio to process
 TRIGGER_DELAY = 2.0
+
+# Executable names that own a genuine FL Studio window on Windows
+FL_STUDIO_WINDOWS_PROCESSES = ("fl64.exe", "fl.exe")
+
+# How long to wait for FL Studio to take focus before giving up
+FOCUS_TIMEOUT = 1.0
 
 
 class FLStudioTrigger:
@@ -88,16 +95,64 @@ class FLStudioTrigger:
         except Exception:
             return False
 
+    def _get_window_process_windows(self, hwnd: int) -> tuple[int, str]:
+        """Get the ID and lowercase executable name of a window's process.
+
+        Args:
+            hwnd: Window handle.
+
+        Returns:
+            (process_id, executable_name). The name is empty if the process
+            can't be queried.
+        """
+        import ctypes
+        from ctypes import wintypes
+
+        # Private DLL instances so the signatures set here don't affect other users.
+        user32 = ctypes.WinDLL("user32")
+        kernel32 = ctypes.WinDLL("kernel32")
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+        if not handle:
+            return pid.value, ""
+        try:
+            buffer = ctypes.create_unicode_buffer(32768)
+            size = wintypes.DWORD(len(buffer))
+            if not kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+                return pid.value, ""
+            return pid.value, ntpath.basename(buffer.value).lower()
+        finally:
+            kernel32.CloseHandle(handle)
+
     def _focus_fl_studio_windows(self) -> bool:
         """Bring the FL Studio window to the foreground on Windows.
 
         The keystroke that triggers the ComposeWithLLM script is delivered to
         whichever window has focus, so FL Studio must be foregrounded first
-        (mirroring the ``activate`` step used on macOS). Uses only ctypes/user32
-        so no extra dependency is required.
+        (mirroring the ``activate`` step used on macOS). Other applications can
+        have "FL Studio" in their title (browser or terminal tabs), so the
+        window must also belong to an FL Studio process. Uses only ctypes so no
+        extra dependency is required.
 
         Returns:
-            True if an FL Studio window was found and foregrounded, else False.
+            True if an FL Studio window was found and now has focus, else False.
         """
         try:
             import ctypes
@@ -105,7 +160,7 @@ class FLStudioTrigger:
 
             user32 = ctypes.windll.user32
 
-            found = {"hwnd": None}
+            found = {"hwnd": None, "pid": None}
 
             EnumWindowsProc = ctypes.WINFUNCTYPE(
                 ctypes.c_bool, wintypes.HWND, wintypes.LPARAM
@@ -120,8 +175,12 @@ class FLStudioTrigger:
                 buffer = ctypes.create_unicode_buffer(length + 1)
                 user32.GetWindowTextW(hwnd, buffer, length + 1)
                 # FL Studio's main window title contains "FL Studio"
-                if "FL Studio" in buffer.value:
+                if "FL Studio" not in buffer.value:
+                    return True
+                pid, process_name = self._get_window_process_windows(hwnd)
+                if process_name in FL_STUDIO_WINDOWS_PROCESSES:
                     found["hwnd"] = hwnd
+                    found["pid"] = pid
                     return False  # stop enumerating
                 return True
 
@@ -143,7 +202,16 @@ class FLStudioTrigger:
             user32.SetForegroundWindow(hwnd)
             user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
 
-            return True
+            # Windows can refuse the focus change, so confirm it happened. Any
+            # FL Studio window counts, e.g. a dialog or a detached plugin.
+            deadline = time.monotonic() + FOCUS_TIMEOUT
+            while True:
+                foreground = user32.GetForegroundWindow()
+                if foreground and self._get_window_process_windows(foreground)[0] == found["pid"]:
+                    return True
+                if time.monotonic() >= deadline:
+                    return False
+                time.sleep(0.05)
         except Exception:
             return False
 
@@ -151,8 +219,8 @@ class FLStudioTrigger:
         """Trigger FL Studio on Windows using pynput.
 
         Foregrounds FL Studio first so the Ctrl+Alt+Y hotkey actually reaches
-        it; returns False (so the caller reports a manual-trigger warning) if the
-        FL Studio window can't be found.
+        it; returns False without sending any keys (so the caller reports a
+        failure) if the FL Studio window can't be found or focused.
         """
         try:
             from pynput.keyboard import Controller, Key
