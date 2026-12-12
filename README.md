@@ -89,13 +89,21 @@ https://github.com/user-attachments/assets/c2b1a5e7-1640-41fa-82bc-18ca7cbae9e8
 - **Read piano roll state** to see all existing notes
 - Auto-triggering via keystroke (Cmd+Opt+Y on macOS, Ctrl+Alt+Y on Windows)
 
+### Pattern & Playlist Control
+
+- **List patterns** with their name and color
+- **Create patterns** and switch to them, so notes land where you want
+- **Select** an existing pattern
+- **Rename and color** patterns and playlist tracks
+- **Clone** a pattern (FL Studio 24 / API v25 or newer)
+
 ---
 
 ## Limitations
 
 > **Cannot load plugins** — The FL Studio scripting API does not support loading new VST/AU plugins. You can only control parameters of plugins that are already loaded in your project.
 
-> **No pattern management (yet)** — The server can write notes and step-sequencer steps into a pattern, but it has no tools to create, switch, rename, or clone patterns. Everything goes into whichever pattern is currently selected in FL Studio, so pick or create the pattern yourself before asking for notes. (FL Studio's scripting API does support this through the `patterns` module, so it could be added.)
+> **Pattern cloning needs a recent FL Studio** — `fl_clone_pattern` uses the `patterns.clonePattern()` API, which exists from API v25 (FL Studio 24) on. On older versions the tool returns an error; create a pattern and copy the notes instead.
 
 ---
 
@@ -355,6 +363,19 @@ fl-studio-mcp
 | `fl_get_piano_roll_info` | Get piano roll system info |
 | `fl_clear_request_queue` | Cancel pending queued changes |
 
+### Patterns & Playlist
+
+| Tool | Description |
+|------|-------------|
+| `fl_get_patterns` | List all patterns with name and color |
+| `fl_get_active_pattern` | Get the active pattern's number, name and color |
+| `fl_select_pattern` | Switch to an existing pattern |
+| `fl_create_pattern` | Create a new pattern and make it active |
+| `fl_clone_pattern` | Clone a pattern and make the clone active |
+| `fl_set_pattern` | Rename and color a pattern |
+| `fl_get_playlist_tracks` | List named playlist tracks with their color |
+| `fl_set_playlist_track` | Rename and color a playlist track |
+
 ---
 
 ## Example Workflows
@@ -503,6 +524,7 @@ fl-studio-mcp/
 ├── src/fl_studio_mcp/
 │   ├── server.py                 # FastMCP server entry point
 │   ├── tools/                    # MCP tool implementations
+│   │   ├── arrangement.py
 │   │   ├── channels.py
 │   │   ├── mixer.py
 │   │   ├── piano_roll.py
