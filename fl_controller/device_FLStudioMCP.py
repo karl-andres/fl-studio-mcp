@@ -236,6 +236,14 @@ def dispatch_command(action: str, params: dict) -> dict:
         return handle_patterns_get_all()
     elif action == "patterns.set":
         return handle_patterns_set(params)
+    elif action == "patterns.getActive":
+        return handle_patterns_get_active()
+    elif action == "patterns.select":
+        return handle_patterns_select(params)
+    elif action == "patterns.create":
+        return handle_patterns_create(params)
+    elif action == "patterns.clone":
+        return handle_patterns_clone(params)
     elif action == "playlist.getTracks":
         return handle_playlist_get_tracks()
     elif action == "playlist.setTrack":
@@ -472,6 +480,69 @@ def handle_patterns_set(params: dict) -> dict:
     patterns.setPatternName(params["index"], params["name"])
     patterns.setPatternColor(params["index"], _rgb(params))
     return {}
+
+
+def handle_patterns_get_active() -> dict:
+    """Get the currently active pattern."""
+    index = patterns.patternNumber()
+    return {
+        "index": index,
+        "name": patterns.getPatternName(index),
+        "color": _hex(patterns.getPatternColor(index)),
+        "count": patterns.patternCount(),
+    }
+
+
+def handle_patterns_select(params: dict) -> dict:
+    """Activate a pattern by index (1-based)."""
+    patterns.jumpToPattern(params["index"])
+    return handle_patterns_get_active()
+
+
+def _next_pattern_index() -> int:
+    """Return the index right after the patterns the project already uses.
+
+    `patternCount()` counts every pattern that differs from the empty default,
+    so the next index is normally a free slot. Jumping to a non-existent index
+    makes FL Studio create it there.
+    """
+    return patterns.patternCount() + 1
+
+
+def handle_patterns_create(params: dict) -> dict:
+    """Create a pattern at `index` (default: the next free slot) and activate it."""
+    index = params.get("index")
+    if index is None:
+        index = _next_pattern_index()
+
+    patterns.jumpToPattern(index)
+
+    if params.get("name"):
+        patterns.setPatternName(index, params["name"])
+    if all(key in params for key in ("r", "g", "b")):
+        patterns.setPatternColor(index, _rgb(params))
+
+    return handle_patterns_get_active()
+
+
+def handle_patterns_clone(params: dict) -> dict:
+    """Clone a pattern (default: the active one) and activate the clone."""
+    clone_pattern = getattr(patterns, "clonePattern", None)
+    if clone_pattern is None:
+        return {"error": "Cloning patterns requires FL Studio 24 or newer"}
+
+    index = params.get("index")
+    if index is None:
+        index = patterns.patternNumber()
+
+    clone_pattern(index)
+
+    result = handle_patterns_get_active()
+    result["cloned_from"] = index
+    if params.get("name"):
+        patterns.setPatternName(result["index"], params["name"])
+        result["name"] = params["name"]
+    return result
 
 
 def handle_playlist_get_tracks() -> dict:
